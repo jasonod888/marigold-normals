@@ -5,7 +5,7 @@ import random
 import numpy as np
 from PIL import Image
 import torch
-from diffusers import MarigoldPipeline
+from diffusers import DiffusionPipeline
 import inspect
 
 
@@ -41,15 +41,18 @@ class Predictor(BasePredictor):
         self.device = "cuda" if torch.cuda.is_available() else "cpu"
         dtype = torch.float16 if self.device == "cuda" else torch.float32
 
-        # Load the Marigold pipeline for normals
-        self.pipe = MarigoldPipeline.from_pretrained(
+        # Load the Marigold pipeline using DiffusionPipeline
+        self.pipe = DiffusionPipeline.from_pretrained(
             "prs-eth/marigold-normals-v1-1",
             torch_dtype=dtype,
         ).to(self.device)
         
         # Enable memory efficient attention if using CUDA
         if self.device == "cuda":
-            self.pipe.enable_xformers_memory_efficient_attention()
+            try:
+                self.pipe.enable_xformers_memory_efficient_attention()
+            except:
+                pass  # xformers not available, but that's ok
         
         self.pipe.set_progress_bar_config(disable=True)
         torch.set_grad_enabled(False)
@@ -64,7 +67,7 @@ class Predictor(BasePredictor):
         if seed is not None:
             gen = torch.Generator(device=self.device).manual_seed(int(seed))
 
-        # Call the pipeline - MarigoldPipeline accepts num_inference_steps
+        # Call the pipeline
         if self.device == "cuda":
             with torch.inference_mode(), torch.autocast("cuda"):
                 out = self.pipe(
