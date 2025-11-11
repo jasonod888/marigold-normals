@@ -38,14 +38,14 @@ class Predictor(BasePredictor):
             "prs-eth/marigold-normals-v1-1",
             torch_dtype=dtype,
         ).to(self.device)
-        
+
         # Enable memory efficient attention if using CUDA
         if self.device == "cuda":
             try:
                 self.pipe.enable_xformers_memory_efficient_attention()
             except:
                 pass  # xformers not available, but that's ok
-        
+
         self.pipe.set_progress_bar_config(disable=True)
         torch.set_grad_enabled(False)
 
@@ -63,16 +63,16 @@ class Predictor(BasePredictor):
         if self.device == "cuda":
             with torch.inference_mode(), torch.autocast("cuda"):
                 out = self.pipe(
-                    img, 
-                    generator=gen, 
+                    img,
+                    generator=gen,
                     num_inference_steps=int(steps) if steps else 4,
                     output_type="np"  # Changed from "pil" to "np"
                 )
         else:
             with torch.inference_mode():
                 out = self.pipe(
-                    img, 
-                    generator=gen, 
+                    img,
+                    generator=gen,
                     num_inference_steps=int(steps) if steps else 4,
                     output_type="np"  # Changed from "pil" to "np"
                 )
