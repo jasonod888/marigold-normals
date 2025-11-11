@@ -6,7 +6,7 @@ import numpy as np
 from PIL import Image
 import torch
 from diffusers import DiffusionPipeline
-import inspect
+import os
 
 
 def resize_longest_side(img: Image.Image, target: int) -> Image.Image:
@@ -20,14 +20,6 @@ def resize_longest_side(img: Image.Image, target: int) -> Image.Image:
         new_h = target
         new_w = round(w * target / h)
     return img.resize((int(new_w), int(new_h)), Image.BICUBIC)
-
-
-def pil_to_normal_vec(img: Image.Image) -> np.ndarray:
-    arr = np.asarray(img, dtype=np.float32) / 255.0
-    vec = arr * 2.0 - 1.0
-    n = np.linalg.norm(vec, axis=-1, keepdims=True)
-    n = np.clip(n, 1e-6, None)
-    return vec / n
 
 
 def normal_vec_to_pil(vec: np.ndarray) -> Image.Image:
@@ -67,25 +59,31 @@ class Predictor(BasePredictor):
         if seed is not None:
             gen = torch.Generator(device=self.device).manual_seed(int(seed))
 
-        # Call the pipeline
+        # Call the pipeline with correct output_type
         if self.device == "cuda":
             with torch.inference_mode(), torch.autocast("cuda"):
                 out = self.pipe(
                     img, 
                     generator=gen, 
                     num_inference_steps=int(steps) if steps else 4,
-                    output_type="pil"
-                ).images[0]
+                    output_type="np"  # Changed from "pil" to "np"
+                )
         else:
             with torch.inference_mode():
                 out = self.pipe(
                     img, 
                     generator=gen, 
                     num_inference_steps=int(steps) if steps else 4,
-                    output_type="pil"
-                ).images[0]
+                    output_type="np"  # Changed from "pil" to "np"
+                )
 
-        return out.convert("RGB")
+        # Convert numpy array to PIL Image
+        # The output should be in range [0, 1] or [-1, 1]
+        normals_array = out[0]  # Get the first (and only) output
+        if normals_array.min() < 0:  # If in [-1, 1] range
+            normals_array = (normals_array + 1) * 0.5  # Convert to [0, 1]
+        normals_array = (normals_array * 255).clip(0, 255).astype(np.uint8)
+        return Image.fromarray(normals_array, mode="RGB")
 
     def predict(
         self,
@@ -108,7 +106,8 @@ class Predictor(BasePredictor):
             acc = None
             for i in range(int(ensemble_size)):
                 img_i = self._run_once(pil, denoise_steps, base + i)
-                vec_i = pil_to_normal_vec(img_i)
+                vec_i = np.array(img_i, dtype=np.float32) / 255.0
+                vec_i = vec_i * 2.0 - 1.0  # Convert back to vector space
                 acc = vec_i if acc is None else (acc + vec_i)
             out = normal_vec_to_pil(acc / float(ensemble_size))
 
